@@ -1,1 +1,171 @@
-<!-- placeholder -->
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>روابطنا</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0f1115;color:#fff;font-family:system-ui,Tahoma,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:440px;padding:56px 20px 40px;text-align:center}
+.logo{width:110px;height:110px;border-radius:50%;object-fit:cover;margin:0 auto 14px;display:block;background:#222}
+h1{font-size:26px;margin:0 0 28px}
+a.btn{display:block;margin:0 0 12px;padding:16px;border-radius:14px;background:#1d2230;color:#fff;text-decoration:none;font-size:18px;border:1px solid #2c3347}
+#pen{position:fixed;top:12px;left:12px;width:44px;height:44px;border-radius:50%;border:0;background:#ffffff26;color:#fff;font-size:20px;z-index:5}
+input{width:100%;padding:12px;margin:0 0 8px;border:1px solid #ccd;border-radius:10px;font-size:16px;font-family:inherit;background:#fff;color:#111}
+button.b{padding:12px 16px;border:0;border-radius:10px;font-size:16px;background:#2b5cff;color:#fff;font-family:inherit}
+button.g{background:#e3e6ee;color:#111;padding:8px 12px;border:0;border-radius:8px;font-size:15px}
+button.r{background:#ffe3e3;color:#b00020;padding:8px 12px;border:0;border-radius:8px;font-size:15px}
+.row{background:#1d2230;border-radius:12px;padding:12px;margin:0 0 10px;text-align:right}
+.acts{display:flex;gap:6px}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:20px;z-index:9}
+.modal form{background:#fff;color:#111;border-radius:16px;padding:20px;width:100%;max-width:340px}
+.hide{display:none}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#fff;color:#111;padding:10px 18px;border-radius:20px;z-index:10}
+</style>
+</head>
+<body>
+<button id="pen" title="تعديل">✏️</button>
+<main id="app"><p>جاري التحميل...</p></main>
+
+<div id="modal" class="modal hide">
+  <form id="login">
+    <h3 style="margin-top:0">دخول صاحب الصفحة</h3>
+    <input id="em" type="email" placeholder="الإيميل" required>
+    <input id="pw" type="password" placeholder="الباسورد" required>
+    <button class="b">دخول</button>
+    <button type="button" class="g" id="close">إلغاء</button>
+  </form>
+</div>
+<div id="toast" class="hide"></div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getFirestore, doc, onSnapshot, updateDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getAuth, signInWithEmailAndPassword, onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+// ====== الصق هنا بيانات مشروعك من Firebase ======
+const firebaseConfig = {
+  apiKey: "PASTE_HERE",
+  authDomain: "PASTE_HERE",
+  projectId: "PASTE_HERE",
+  appId: "PASTE_HERE"
+};
+// ================================================
+
+const fb = initializeApp(firebaseConfig), db = getFirestore(fb), auth = getAuth(fb);
+const $ = id => document.getElementById(id);
+const app = $("app"), pen = $("pen");
+const safeUrl = u => /^(https:\/\/|tel:|mailto:)/i.test(u) ? u : "#";
+const slug = new URLSearchParams(location.search).get("c");
+const ref = slug ? doc(db, "pages", slug) : null;
+let data = null, user = null, editing = false, draft = null;
+
+function toast(t) {
+  const e = $("toast"); e.textContent = t; e.classList.remove("hide");
+  setTimeout(() => e.classList.add("hide"), 2500);
+}
+function render() {
+  app.textContent = "";
+  document.title = data.name || "روابطنا";
+  const im = document.createElement("img");
+  im.className = "logo";
+  if ((data.logo || "").startsWith("data:image/")) { im.src = data.logo; app.append(im); }
+  const h = document.createElement("h1"); h.textContent = data.name || ""; app.append(h);
+  for (const l of data.links || []) {
+    const a = document.createElement("a");
+    a.className = "btn"; a.href = safeUrl(l.url); a.textContent = l.title; a.rel = "noopener";
+    app.append(a);
+  }
+}
+
+function renderEdit() {
+  app.textContent = "";
+  const im = document.createElement("img");
+  im.className = "logo"; im.style.cursor = "pointer";
+  if (draft.logo) im.src = draft.logo;
+  const f = document.createElement("input");
+  f.type = "file"; f.accept = "image/*"; f.className = "hide";
+  im.onclick = () => f.click();
+  f.onchange = () => {
+    if (!f.files[0]) return;
+    const img = new Image();
+    img.onload = () => {
+      const s = 300, c = document.createElement("canvas"); c.width = c.height = s;
+      const m = Math.min(img.width, img.height);
+      c.getContext("2d").drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, s, s);
+      draft.logo = c.toDataURL("image/jpeg", 0.8); im.src = draft.logo;
+    };
+    img.src = URL.createObjectURL(f.files[0]);
+  };
+  const hint = document.createElement("p"); hint.textContent = "دوس على الصورة عشان تغيّرها";
+  hint.style.cssText = "font-size:13px;opacity:.7;margin:0 0 14px";
+  const name = document.createElement("input");
+  name.value = draft.name || ""; name.placeholder = "اسم الصفحة";
+  name.oninput = () => draft.name = name.value;
+  app.append(im, f, hint, name);
+
+  draft.links.forEach((l, i) => {
+    const r = document.createElement("div"); r.className = "row";
+    const t = document.createElement("input"); t.placeholder = "اسم الزرار"; t.value = l.title; t.oninput = () => l.title = t.value;
+    const u = document.createElement("input"); u.placeholder = "https://..."; u.value = l.url; u.dir = "ltr"; u.oninput = () => l.url = u.value;
+    const a = document.createElement("div"); a.className = "acts";
+    const mk = (txt, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = txt; b.onclick = fn; a.append(b); };
+    mk("↑", "g", () => { if (i) { [draft.links[i - 1], draft.links[i]] = [draft.links[i], draft.links[i - 1]]; renderEdit(); } });
+    mk("↓", "g", () => { if (i < draft.links.length - 1) { [draft.links[i + 1], draft.links[i]] = [draft.links[i], draft.links[i + 1]]; renderEdit(); } });
+    mk("حذف", "r", () => { draft.links.splice(i, 1); renderEdit(); });
+    r.append(t, u, a); app.append(r);
+  });
+
+  const add = document.createElement("button"); add.type = "button"; add.className = "g"; add.textContent = "+ إضافة لينك";
+  add.onclick = () => { draft.links.push({title: "", url: "https://"}); renderEdit(); };
+  const save = document.createElement("button"); save.className = "b"; save.textContent = "حفظ"; save.style.margin = "16px 0 0";
+  save.onclick = async () => {
+    const links = draft.links.filter(l => l.title.trim() && l.url.trim());
+    try {
+      await updateDoc(ref, {name: (draft.name || "").trim(), logo: draft.logo || "", links});
+      stopEdit(); toast("اتحفظ ✓");
+    } catch { toast("حصلت مشكلة في الحفظ"); }
+  };
+  const wrap = document.createElement("div"); wrap.append(add); app.append(wrap, save);
+}
+
+function startEdit() {
+  if (!user || !data || user.uid !== data.owner) { toast("الحساب ده مش صاحب الصفحة دي"); return; }
+  draft = {name: data.name || "", logo: data.logo || "", links: (data.links || []).map(l => ({title: l.title, url: l.url}))};
+  editing = true; pen.textContent = "✖"; renderEdit();
+}
+function stopEdit() { editing = false; pen.textContent = "✏️"; render(); }
+
+if (!ref) { app.textContent = "الصفحة مش موجودة"; }
+else onSnapshot(ref, s => {
+  if (!s.exists()) { app.textContent = "الصفحة مش موجودة"; return; }
+  data = s.data();
+  if (!editing) render();   // أي تغيير يظهر فورًا من غير ريفريش
+}, err => {
+  app.textContent = "مشكلة: " + (err.code || err.message);
+});
+setTimeout(() => {
+  if (!data && ref) app.textContent = firebaseConfig.apiKey === "PASTE_HERE"
+    ? "لسه ما لصقتش بيانات Firebase جوه الملف"
+    : "مفيش رد من Firebase. اتأكد من البيانات ومن إنك عملت Firestore Database";
+}, 8000);
+
+onAuthStateChanged(auth, u => { user = u; });
+
+pen.onclick = () => {
+  if (editing) return stopEdit();
+  if (!user) return $("modal").classList.remove("hide");
+  startEdit();
+};
+$("close").onclick = () => $("modal").classList.add("hide");
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await signInWithEmailAndPassword(auth, $("em").value, $("pw").value);
+    $("modal").classList.add("hide"); startEdit();
+  } catch { toast("الإيميل أو الباسورد غلط"); }
+};
+</script>
+</body>
+</html>
